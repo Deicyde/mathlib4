@@ -255,6 +255,16 @@ to module `Foo.Bar` (no `srcDir` indirection).
   successful master build and publishes the result to the
   [`crossref-exports`](https://github.com/leanprover-community/crossref-exports) repository
   (committing only when the entries actually change).
+- `export_citations.lean`
+  Exports every citation of a project as a
+  [Literature Links](https://github.com/mathlib-initiative/literature-links) annotation, one per
+  line: each citation of an entry of `docs/references.bib` in a docstring, written `[text][key]`
+  or `[key]`, or `{cite "key"}[text]` in a Verso docstring, with the entry as CSL-JSON and the
+  location that a text `Author, *Title* (location)` gives, and each `CrossRef.Tag` attribute.
+  A Lean end that names a declaration gives the line on which it is named. For Mathlib, run
+  `lake exe export_citations --repo https://github.com/leanprover-community/mathlib4 --bibliography https://leanprover-community.github.io/mathlib4_docs/references.html Mathlib`
+  after `lake build`. The output path defaults to `citations.jsonl` (override with `--out`).
+  The file is a copy of the one in Literature Links, whose tests run it: change it there first.
 - [`crossref-diff.yml`](../.github/workflows/crossref-diff.yml)
   Post-build workflow that diffs a PR build's `crossrefs.json` against the master build at the
   PR's merge base, then comments on the PR with the cross-references it adds, each linked to its
