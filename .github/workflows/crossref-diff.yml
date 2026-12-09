@@ -1,9 +1,10 @@
 # Post-build workflow that comments on a PR with the cross-references it adds,
 # each as a clickable link, after each successful PR build. Consumes the
-# `crossrefs.json` in the `import-graph` artifact uploaded by
+# `citations.jsonl` in the `import-graph` artifact uploaded by
 # `build_template.yml` on both sides (PR head + master merge-base), computes
 # the diff via mathlib-ci's `crossrefsDiff.py`, and posts or updates the
-# `#### Crossref diff` comment.
+# `#### Crossref diff` comment. A master build made before `citations.jsonl`
+# replaced `crossrefs.json` has only the latter, which `crossrefsDiff.py` also reads.
 
 name: Cross-reference diff (post-build)
 
@@ -180,15 +181,25 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Skip if missing either artifact.
-          if [ ! -f ./new-artifact/crossrefs.json ] || [ ! -f ./ref-artifact/crossrefs.json ]; then
+          # The export of each side: `citations.jsonl`, or `crossrefs.json` from a
+          # build made before it replaced that file.
+          export_of() {
+            for f in citations.jsonl crossrefs.json; do
+              if [ -f "$1/$f" ]; then echo "$1/$f"; return; fi
+            done
+          }
+          BASE="$(export_of ./ref-artifact)"
+          HEAD="$(export_of ./new-artifact)"
+
+          # Skip if missing either export.
+          if [ -z "$BASE" ] || [ -z "$HEAD" ]; then
             echo "state=skip" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           TABLE="$(python3 "$CI_SCRIPTS_DIR/pr_summary/crossrefsDiff.py" \
-            --base-crossrefs ./ref-artifact/crossrefs.json \
-            --head-crossrefs ./new-artifact/crossrefs.json \
+            --base-crossrefs "$BASE" \
+            --head-crossrefs "$HEAD" \
             --repo "$REPO" --new-sha "$SHA")"
 
           if [ -z "$TABLE" ]; then

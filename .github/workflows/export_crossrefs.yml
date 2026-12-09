@@ -1,12 +1,14 @@
 name: Export cross-reference data
 
-# Generates a JSON dictionary of every declaration with a `CrossRef.Tag` attribute, e.g. `@[stacks]`,
-# with name, file, line, referenced ids and resolved urls.
-# Pushes it to a versioned repository (`CROSSREFS_REPO`), where it is publicly
-# available at `https://raw.githubusercontent.com/<CROSSREFS_REPO>/master/crossrefs.json`.
+# Exports the citations of `docs/references.bib` in docstrings and every `CrossRef.Tag` attribute,
+# e.g. `@[stacks]`, as Literature Links annotations, one per line, with
+# `scripts/export_citations.lean`. Pushes them to a versioned repository (`CROSSREFS_REPO`),
+# where they are publicly available at
+# `https://raw.githubusercontent.com/<CROSSREFS_REPO>/master/citations.jsonl`.
 #
-# The data is read from the fully-imported `Mathlib` environment by
-# `scripts/export_crossrefs.lean`, like the `#stacks_tags` command.
+# It also pushes `crossrefs.json`, the older JSON dictionary of every declaration with a
+# `CrossRef.Tag` attribute, made by `scripts/export_crossrefs.lean`, for the readers that have
+# not moved to `citations.jsonl`. Both read the fully-imported `Mathlib` environment.
 
 on:
   workflow_run:
@@ -79,6 +81,13 @@ jobs:
           use-mathlib-cache: true
           reinstall-transient-toolchain: true
 
+      - name: Generate citations.jsonl
+        run: |
+          lake exe export_citations --repo "${{ github.server_url }}/${{ github.repository }}" \
+            --commit "${BUILT_SHA}" \
+            --bibliography https://leanprover-community.github.io/mathlib4_docs/references.html \
+            --out citations.jsonl Mathlib
+
       - name: Generate crossrefs.json
         env:
           CROSSREFS_OUT: crossrefs.json
@@ -88,13 +97,18 @@ jobs:
       - name: Sanity-check the output
         run: |
           jq -e '.entries | length > 0' crossrefs.json > /dev/null
-          echo "Exported $(jq '.entries | length' crossrefs.json) entries."
+          echo "Exported $(jq '.entries | length' crossrefs.json) crossrefs.json entries."
+          # `-s` reads every line, so a line that is not JSON fails the check.
+          jq -e -s 'length > 0' citations.jsonl > /dev/null
+          echo "Exported $(wc -l < citations.jsonl) citations.jsonl annotations."
 
-      - name: Upload crossrefs.json
+      - name: Upload the exports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossrefs
-          path: crossrefs.json
+          path: |
+            crossrefs.json
+            citations.jsonl
           if-no-files-found: error
           retention-days: 3
 
@@ -106,14 +120,14 @@ jobs:
       name: crossref-exports
       deployment: false
     # Holds the app token. Nothing from the checkout runs in this job: it only takes
-    # `crossrefs.json` from the `export` job's artifact.
+    # `crossrefs.json` and `citations.jsonl` from the `export` job's artifact.
     permissions:
       contents: read
       # Required for the token-minting action to request a GitHub OIDC token,
       # which it exchanges (via Azure Key Vault) for a GitHub App installation token.
       id-token: write
     steps:
-      - name: Download crossrefs.json
+      - name: Download the exports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: crossrefs
@@ -156,24 +170,37 @@ jobs:
           git config user.name  "leanprover-community-bot"
           git config user.email "leanprover-community-bot@users.noreply.github.com"
           # Commit only when the entries themselves change. The `generated`
-          # timestamp and source `commit` change on every run, so comparing the
-          # whole file would produce a commit even when nothing of substance did.
-          # Consequence: the published `generated`/`commit` fields record when the
-          # entries last changed, not the latest commit the export ran against, so
-          # consumers should not read `generated` as a "data freshness" signal.
+          # timestamp and source `commit` of `crossrefs.json`, and the `version`
+          # of every Lean end of `citations.jsonl`, change on every run, so
+          # comparing the whole files would produce a commit even when nothing of
+          # substance did. Each file is replaced only when its own entries change.
+          # Consequence: the published `generated`/`commit`/`version` fields record
+          # when the entries last changed, not the latest commit the export ran
+          # against, so consumers should not read them as a "data freshness" signal.
           # Read each file fully into a string and compare; using `diff -q` on two
           # `jq` process substitutions makes `diff` close the pipes at the first
           # difference, which leaves the `jq` writers with a SIGPIPE ("broken pipe")
           # and noisy spurious errors in the log.
+          changed=false
           if [ -f crossrefs.json ] && \
              [ "$(jq -Sc '.entries' crossrefs.json)" = "$(jq -Sc '.entries' ../crossrefs.json)" ]; then
-            echo "No change in entries."
-            changed=false
+            echo "No change in crossrefs.json entries."
           else
             cp ../crossrefs.json crossrefs.json
             git add crossrefs.json
-            git commit -m "Update crossrefs (mathlib4@${BUILT_SHA})"
             changed=true
+          fi
+          if [ -f citations.jsonl ] && \
+             [ "$(jq -Sc 'del(.object[].version)' citations.jsonl)" = \
+               "$(jq -Sc 'del(.object[].version)' ../citations.jsonl)" ]; then
+            echo "No change in citations.jsonl annotations."
+          else
+            cp ../citations.jsonl citations.jsonl
+            git add citations.jsonl
+            changed=true
+          fi
+          if [ "${changed}" = "true" ]; then
+            git commit -m "Update crossrefs and citations (mathlib4@${BUILT_SHA})"
           fi
 
           if [ "${DRY_RUN}" = "true" ]; then

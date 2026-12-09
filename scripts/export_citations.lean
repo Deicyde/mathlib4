@@ -17,7 +17,8 @@ import Std.Internal.Parsec
 
 This file is a copy of `lean/LiteratureLinks/ExportCitations.lean` of
 [Literature Links](https://github.com/mathlib-initiative/literature-links), whose tests run it:
-change it there first.
+change it there first. Mathlib's CI runs it on `Mathlib` to make `citations.jsonl`, for the
+`crossref-diff` comment on each pull request and for the `crossref-exports` repository.
 
     lake exe export_citations [--repo URL] [--commit COMMIT] [--out FILE] [--bib FILE]
       [--bibliography URL] [--places DIR] [--require-places] [MODULE...]
